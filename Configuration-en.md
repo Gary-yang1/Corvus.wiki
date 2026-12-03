@@ -99,8 +99,8 @@ tools:
     max_tool_seconds: 300        # Max cumulative tool wall-clock time per attempt (seconds)
   decompiler:
     engines: [vineflower, cfr]
-    vineflower_jar: /path/to/vineflower.jar
-    cfr_jar: /path/to/cfr.jar
+    vineflower_jar: /path/to/vineflower.jar   # Optional: auto-provisions pinned 1.10.1 (SHA-256 verified) into ~/.corvus/tools/
+    cfr_jar: /path/to/cfr.jar                 # Optional: auto-provisions pinned 0.152 on JDK 8 into ~/.corvus/tools/
     jdk: "17"                    # Optional per-tool JDK override (e.g., app JDK 8, decompiler JDK 17)
 
 agents:
@@ -162,6 +162,7 @@ Any plaintext value fails immediately with a `ValueError`.
 
 | Variable | Scope | Description |
 |---|---|---|
+| `CORVUS_TOOLS_DIR` | Tool Cache | Local cache directory for auto-provisioned decompiler JARs (default `~/.corvus/tools`) |
 | `CORVUS_VINEFLOWER_JAR` | Decompiler | Path to Vineflower `.jar` (auto-discovered when `--decompiler` is omitted) |
 | `CORVUS_CFR_JAR` | Decompiler | Path to CFR `.jar` |
 | `CORVUS_JAVA_HOME` | JDK | Default JDK home taking precedence over `JAVA_HOME` |

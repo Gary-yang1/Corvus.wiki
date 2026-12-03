@@ -13,7 +13,7 @@
 | [🚀 快速入门与工作流](Quick-Start-zh) | [🚀 Quick Start & Workflows](Quick-Start-en) | 安装配置、源码仓库审计、薄壳仓库 / Maven & Gradle 闭源依赖自动物化、独立 JAR/WAR 审计、增量审计 |
 | [📖 CLI 命令与参数详解](CLI-Reference-zh) | [📖 CLI Commands & Parameters](CLI-Reference-en) | 全部 23 个 `corvus` 命令与子命令的参数类型、默认值、语义及实战示例 |
 | [⚙️ 配置文件与环境变量](Configuration-zh) | [⚙️ Configuration & Env Vars](Configuration-en) | `corvus.yaml` 完整字段说明、多 JDK / Maven 配置、凭据引用护栏、环境变量及 `corvus-mcp` 工具清单 |
-| [🧩 审计技能、工作台与 FAQ](Skills-and-Workbench-zh) | [🧩 Skills, Workbench & FAQ](Skills-and-Workbench-en) | 15 个内置审计技能明细、自定义 `SKILL.md` 编写、4 视图工作台指南与常见问题排查 |
+| [🧩 审计技能、工作台与 FAQ](Skills-and-Workbench-zh) | [🧩 Skills, Workbench & FAQ](Skills-and-Workbench-en) | 15 个内置审计技能（4 档分级、5 组场景预设与排除语法）、自定义 `SKILL.md`、4 视图工作台与 FAQ |
 
 ---
 

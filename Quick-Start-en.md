@@ -14,8 +14,8 @@ This guide covers Corvus installation, workspace layout, and the four primary Ja
   - Primary audit agent: [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) (`claude` on `PATH`, authenticated)
   - Heterogeneous blind challenge (optional): [Codex CLI](https://github.com/openai/codex) (`codex` on `PATH`, authenticated)
 - **Decompiler, JDK & Maven (required for `.jar`/`.war` archives or closed-source business dependency JARs)**:
-  - JDK (JDK 17+ recommended for running decompilers; multi-JDK profile switching supported)
-  - [Vineflower](https://github.com/Vineflower/vineflower) or [CFR](https://www.benf.org/other/cfr/) decompiler `.jar`
+  - JDK (JDK 17+ recommended for Vineflower; JDK 8 automatically falls back to CFR; multi-JDK profile switching supported)
+  - **Zero manual decompiler setup required**: when auditing archives or closed-source dependency JARs, Corvus first checks for `-sources.jar` and, when bytecode decompilation is needed, automatically provisions and SHA-256-verifies [Vineflower](https://github.com/Vineflower/vineflower) `1.10.1` (JDK 17+) or [CFR](https://www.benf.org/other/cfr/) `0.152` (JDK 8+) into `~/.corvus/tools/` (offline environments can still pin `--decompiler` or `corvus.yaml`)
   - Local Maven (`mvn`, used when `maven.mode=download` to safely fetch missing business dependency JARs in an empty temp dir)
 
 ```bash
@@ -81,35 +81,44 @@ corvus serve --port 8765 -w .corvus-demo
 
 ---
 
-### Workflow B: Standard Java Source Repository Audit (with 3-Stage Recon)
+### Workflow B: Standard Java Source Repository Audit (with 3-Stage Recon & Batched Runs)
 
 ```bash
-# 1. Initialize the target repository (--skills accepts single, repeatable, comma-separated, or `all`)
+# 1. Initialize the target repository (--skills supports tiers critical/high/medium/low, tags fast/rce/injection/auth/config, exclusions, and IDs)
 corvus init /path/to/java-repo \
-  --skills sql-injection,cmd-injection,auth-bypass-bfla \
+  --skills all \
   -w .corvus-audit
 
 # 2. Run 3-stage Recon (stack & rules -> validation & re-index -> coverage anomaly audit)
 corvus recon --adapter claude -w .corvus-audit
 
-# 3. Review discovered targets and token cost plan
+# 3. Review discovered targets and per-batch token plan
 corvus targets list -w .corvus-audit
-corvus plan -w .corvus-audit
+corvus plan --skills fast --no-summaries -w .corvus-audit
 
 # 4. Optionally pin any custom internal wrapper as an explicit target
 corvus targets add com.acme.DbUtil#rawQuery \
   --kind sink --skill sql-injection \
   --reason "Custom JDBC execution helper" -w .corvus-audit
 
-# 5. Confirm Recon-proposed conventions
+# 5. Confirm Recon-proposed conventions (required when auth/tenant-idor skills are selected)
 corvus conventions --confirm-all -w .corvus-audit
 
 # 6. Execute the multi-agent audit scheduler
-#    Option 1: Single-model run (skips Challenge)
-corvus run --adapter claude --no-challenge -w .corvus-audit
+#    Option 1: Recommended for large repos — batched fast sweep (skip hot-method summaries, 4 parallel workers)
+corvus run \
+  --skills critical,-deserialization \
+  --no-summaries -j 4 \
+  --adapter claude --no-challenge \
+  -w .corvus-audit
+
+#    Follow up with additional batches into the exact same run.db (no need to re-run recon)
+corvus run --skills high,-auth --no-summaries --resume -j 4 --adapter claude --no-challenge -w .corvus-audit
+corvus run --skills deserialization --no-summaries --resume -j 4 --adapter claude --no-challenge -w .corvus-audit
 
 #    Option 2: Primary analysis + heterogeneous Codex blind Challenge
 corvus run \
+  --skills fast \
   --adapter claude --model sonnet \
   --challenge-adapter codex --challenge-model gpt-5.4 \
   -w .corvus-audit
@@ -123,64 +132,46 @@ corvus run \
 
 When a repository is a thin example/launcher wrapper whose real Controllers, Services, and SQL/RCE sinks live inside closed-source Maven or Gradle dependency JARs (including umbrella starters that transitively pull in `*-core` sub-modules):
 
-1. Create a reusable config template `corvus.yaml` with JDK, Maven, and decompiler settings:
-
-```yaml
-jdk:
-  home: /path/to/jdk17
-maven:
-  bin: /path/to/mvn          # Optional; defaults to `mvn` on PATH
-  settings: ~/.m2/settings.xml
-  mode: download             # download (default) | local_only | disabled
-  max_auto_jars: 5
-tools:
-  decompiler:
-    engines: [vineflower, cfr]
-    vineflower_jar: /path/to/vineflower.jar
-```
-
-2. Initialize in source mode and run Recon:
+No manual decompiler setup is needed — initialize and run Recon directly:
 
 ```bash
 corvus init /path/to/thin-wrapper-repo \
-  -c corvus.yaml \
-  --skills sql-injection,cmd-injection \
+  --skills critical,high \
   -w .corvus-thin
 
 corvus recon --adapter claude -w .corvus-thin
 ```
 
+> For private corporate Maven repositories, pass `--maven-settings ~/.m2/settings.xml` or `-c corvus.yaml` (offline environments can also pass `--decompiler /path/to/vineflower.jar` explicitly).
+
 **What Corvus automatically does during Recon:**
 - **Phase 1**: Inspects the repo tree and statically parses `pom.xml`, `build.gradle(.kts)`, `gradle.properties`, and `gradle/libs.versions.toml` to identify missing closed-source business starters (`missing_dependency_jars`).
-- **Phase 2**: Guardrails block generic infrastructure frameworks and invalid coordinates, then resolves JARs via **Tier 1 (`~/.m2/repository`) → Tier 2 (`~/.gradle/caches/modules-2/files-2.1`) → Tier 3 (isolated `mvn dependency:get -Dtransitive=false` in an empty temporary directory with zero target `pom.xml` execution)**. Materialized JARs are decompiled into read-only `<run_dir>/decompiled/` and unified-indexed together with `src/`.
+- **Phase 2**: Guardrails block generic infrastructure frameworks and invalid coordinates, then resolves JARs via **Tier 1 (`~/.m2/repository`) → Tier 2 (`~/.gradle/caches/modules-2/files-2.1`) → Tier 3 (isolated `mvn dependency:get -Dtransitive=false` in an empty temporary directory with zero target `pom.xml` execution)**. Corvus prefers matching `-sources.jar` packages when available, and for bytecode-only JARs automatically provisions & SHA-256-verifies a JDK-compatible Vineflower 1.10.1 or CFR 0.152 into `~/.corvus/tools/`, writes read-only output to `<run_dir>/decompiled/`, and unified-indexes `src/ + decompiled/`.
 - **Phase 3**: If a materialized starter is an empty/umbrella shell (`<= 3` outer classes) or declares non-generic transitive business sub-modules (e.g., `biz-starter` → `biz-core`), the coverage anomaly report highlights them so `recon_audit` triggers a 2nd-hop materialization and unified re-index. Any unreachable JAR or undecompilable/encrypted class is recorded explicitly (`missing_artifact` Gap or `failed_classes`), never silently ignored.
 
-> You can also attach local JARs manually during `init`: `corvus init /path/to/repo --artifact /path/to/biz-starter.jar --decompiler /path/to/vineflower.jar -w .corvus-thin`.
+> You can also attach local JARs manually during `init`: `corvus init /path/to/repo --artifact /path/to/biz-starter.jar -w .corvus-thin`.
 
 ---
 
 ### Workflow D: Direct Standalone `.jar` / `.war` Auditing
 
-Corvus natively supports **plain JARs**, **Spring Boot fat JARs** (`BOOT-INF/classes` + `BOOT-INF/lib`), and **Java EE WARs** (`WEB-INF/classes` + `WEB-INF/web.xml` + `WEB-INF/lib`):
+Corvus natively supports **plain JARs**, **Spring Boot fat JARs** (`BOOT-INF/classes` + `BOOT-INF/lib`), and **Java EE WARs** (`WEB-INF/classes` + `WEB-INF/web.xml` + `WEB-INF/lib`). When `--decompiler` is omitted, Corvus auto-provisions a JDK-compatible decompiler on demand:
 
 ```bash
-# Audit a Spring Boot fat JAR or plain JAR directly
+# Audit a Spring Boot fat JAR or plain JAR directly (auto-provisions decompiler)
 corvus init /path/to/app.jar \
-  --decompiler /path/to/vineflower.jar \
-  --jdk /path/to/jdk-17 \
-  --skills all \
+  --skills fast \
   -w .corvus-jar
 
 # Shaded / uber JAR: restrict decompilation to specific Java package prefixes
 corvus init /path/to/shaded.jar \
-  --decompiler /path/to/vineflower.jar \
   -p com.acme -p com.partner \
   -w .corvus-shaded
 
 # Multi-module fat JAR / WAR: also decompile internal modules inside BOOT-INF/lib or WEB-INF/lib
 corvus init /path/to/portal.war \
-  --decompiler /path/to/vineflower.jar \
   --include-lib 'acme-*.jar' \
+  --decompiler /path/to/vineflower.jar \
   -w .corvus-portal
 ```
 

@@ -32,9 +32,9 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 |---|---|---|---|
 | `REPO` (positional, required) | `PATH` | — | Target Java source repository directory or standalone `.jar` / `.war` archive |
 | `--commit` | `TEXT` | `None` | Git work trees only: Git ref / commit to archive (e.g., `HEAD~1`, `v1.2.0`) |
-| `--skills` | `TEXT` (repeatable) | `all` | Enabled skill IDs; supports repeated flags (`--skills a --skills b`), comma lists (`--skills a,b`), or `--skills all` |
-| `-a`, `--artifact` | `PATH` (repeatable) | `None` | Extra `.jar`/`.war` binary artifact(s) to freeze. In repo mode: first is `app`, rest are `dependency` (auto-decompiled and unified-indexed when a decompiler is ready). In archive mode: all are `dependency` |
-| `--decompiler` | `PATH` | `None` | Path to Vineflower or CFR decompiler `.jar` (or set `CORVUS_VINEFLOWER_JAR` / `CORVUS_CFR_JAR`) |
+| `--skills` | `TEXT` (repeatable) | `all` | Skill selector supporting 4 tiers (`critical`/`high`/`medium`/`low`), preset tags (`fast`/`rce`/`injection`/`auth`/`config`), exact IDs (`id` or `id@version`), `all`, comma lists/repeated flags, and `-` exclusions (e.g., `critical,-deserialization`, `all,-auth`, `--skills=-auth`) |
+| `-a`, `--artifact` | `PATH` (repeatable) | `None` | Extra `.jar`/`.war` binary artifact(s) to freeze. In repo mode: first is `app`, rest are `dependency` (auto-decompiled and unified-indexed when needed). In archive mode: all are `dependency` |
+| `--decompiler` | `PATH` | `None` | Optional explicit path to Vineflower or CFR `.jar` (when omitted, Corvus auto-provisions & SHA-256-verifies a JDK-compatible decompiler into `~/.corvus/tools/` on demand; also honors `CORVUS_VINEFLOWER_JAR` / `CORVUS_CFR_JAR`) |
 | `--decompiler-engine` | `TEXT` | `None` | Explicit decompiler engine: `vineflower` or `cfr` (auto-detected from `--decompiler` filename when omitted) |
 | `-p`, `--package` | `TEXT` (repeatable) | `None` | Archive mode only: restrict decompilation to specified Java package prefix(es), e.g., `-p com.acme` |
 | `--include-lib` | `TEXT` (repeatable) | `None` | Archive mode only: also decompile nested `BOOT-INF/lib` or `WEB-INF/lib` JARs matching glob (e.g., `--include-lib 'acme-*.jar'`) |
@@ -51,14 +51,16 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 
 ### `corvus plan`
 
-Displays per-skill prefiltered unit counts, hot-method summary candidates, and per-role p50/p90 token and cost estimates.
+Displays per-skill prefiltered unit counts, hot-method summary candidates, and per-role p50/p90 token and cost estimates. Supports per-batch estimation via `--skills` and `--no-summaries`.
 
 ```bash
-corvus plan [-w WORKSPACE]
+corvus plan [--skills SELECTOR] [--no-summaries] [-w WORKSPACE]
 ```
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
+| `--skills` | `TEXT` (repeatable) | all enabled skills | Filter the plan by tiers (`critical`/`high`/`medium`/`low`), preset tags (`fast`/`rce`/`injection`/`auth`/`config`), exact skill IDs, or `-` exclusions (e.g., `critical,-deserialization`) |
+| `--no-summaries` | `FLAG` | `False` | Estimate plan and token budget with hot-method summaries disabled (`summarize=0`) |
 | `-w`, `--workspace` | `PATH` | auto | Run directory or workspace holding `current` |
 
 ---
@@ -168,6 +170,9 @@ corvus run [OPTIONS]
 | `--challenge-adapter` | `TEXT` | `mock` | Blind challenge adapter: `mock` \| `codex` \| `claude` |
 | `--model` | `TEXT` | `None` | Model override for `--adapter` (empty = CLI default) |
 | `--challenge-model` | `TEXT` | `None` | Model override for `--challenge-adapter` |
+| `--skills` | `TEXT` (repeatable) | all enabled skills | Batch execution selector (tiers / preset tags / skill IDs / `-` exclusions); claims only matching skills' tasks, scopes the progress bar and budget wind-down to the active batch, and accumulates results into the same `run.db` |
+| `--no-summaries` | `FLAG` | `False` | Skip hot-method `summarize` tasks and proceed directly to `analyze` (also bypasses leftover pending `summarize` blockers from prior runs) |
+| `-j`, `--concurrency` | `INT` (≥ 1) | `corvus.yaml` default (`2`) | Override parallel agent worker thread count for this run |
 | `--accept-plan` | `FLAG` | `False` | Override an over-budget plan gate |
 | `--resume` | `FLAG` | `False` | Recover stale attempts from an interrupted run and resume |
 | `--no-challenge` | `FLAG` | `False` | Skip inline blind Challenge during scheduling (can still run `corvus challenge` afterward) |
@@ -404,8 +409,8 @@ corvus eval [SKILL] [OPTIONS]
 
 | Command | Parameters | Description |
 |---|---|---|
-| `corvus skills list` | `--custom-dir PATH` | List all built-in and custom skills with version, unit mode, default severity, steps, and references |
-| `corvus skills show <SKILL_ID>` | `SKILL_ID` (required), `--custom-dir PATH` | Print one skill's required steps, confirmation/dismissal criteria, and reference docs |
+| `corvus skills list` | `--custom-dir PATH`, `-g`/`--group`/`--skills SELECTOR` (repeatable) | List all built-in and custom skills with `tier`, `tags`, version, unit mode, default severity, steps, and references; pass `--group` to preview any tier/tag/exclusion selector |
+| `corvus skills show <SKILL_ID>` | `SKILL_ID` (required), `--custom-dir PATH` | Print one skill's `tier`, `tags`, required steps, confirmation/dismissal criteria, and reference docs |
 
 ---
 

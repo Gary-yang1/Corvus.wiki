@@ -32,9 +32,9 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 |---|---|---|---|
 | `REPO`（位置参数，必填） | `PATH` | — | 目标 Java 源码仓库目录，或独立 `.jar` / `.war` 归档文件 |
 | `--commit` | `TEXT` | `None` | 仅 Git 仓库模式可用：指定要归档的 Git ref / commit（如 `HEAD~1`、`v1.2.0`） |
-| `--skills` | `TEXT`（可重复） | `all` | 启用的技能 ID；支持重复传入（`--skills a --skills b`）、逗号分隔（`--skills a,b`）或 `--skills all` |
-| `-a`, `--artifact` | `PATH`（可重复） | `None` | 冻结附加的 `.jar`/`.war` 二进制制品。源码模式下第 1 个为 `app`、其余为 `dependency`（配好反编译器时自动反编译联合索引）；归档模式下全部为 `dependency` |
-| `--decompiler` | `PATH` | `None` | Vineflower 或 CFR 反编译器 `.jar` 路径（也可通过环境变量 `CORVUS_VINEFLOWER_JAR` / `CORVUS_CFR_JAR` 指定） |
+| `--skills` | `TEXT`（可重复） | `all` | 技能选择器：支持四档 `critical`/`high`/`medium`/`low`、场景预设 `fast`/`rce`/`injection`/`auth`/`config`、具体技能 ID（含 `id@version`）、`all`、逗号分隔/重复传入以及 `-` 排除语法（如 `critical,-deserialization`、`all,-auth`、`--skills=-auth`） |
+| `-a`, `--artifact` | `PATH`（可重复） | `None` | 冻结附加的 `.jar`/`.war` 二进制制品。源码模式下第 1 个为 `app`、其余为 `dependency`（需要时自动反编译联合索引）；归档模式下全部为 `dependency` |
+| `--decompiler` | `PATH` | `None` | 可选：显式指定 Vineflower 或 CFR 反编译器 `.jar` 路径（省略时自动按本机 JDK 版本向 `~/.corvus/tools/` 按需拉取并 SHA-256 校验，亦支持 `CORVUS_VINEFLOWER_JAR` / `CORVUS_CFR_JAR`） |
 | `--decompiler-engine` | `TEXT` | `None` | 显式指定反编译引擎：`vineflower` 或 `cfr`（省略时根据 `--decompiler` 文件名自动识别） |
 | `-p`, `--package` | `TEXT`（可重复） | `None` | 仅归档模式可用：限制只反编译指定 Java 包前缀（如 `-p com.acme`），适合 Shaded/Uber JAR |
 | `--include-lib` | `TEXT`（可重复） | `None` | 仅归档模式可用：同时反编译 `BOOT-INF/lib` 或 `WEB-INF/lib` 中匹配通配符的嵌套业务 JAR（如 `--include-lib 'acme-*.jar'`） |
@@ -51,14 +51,16 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 
 ### `corvus plan`
 
-输出各技能的预筛单元统计、热点方法候选以及按 Agent 角色拆分的 Token 消耗（p50 / p90）与费用估算。
+输出各技能的预筛单元统计、热点方法候选以及按 Agent 角色拆分的 Token 消耗（p50 / p90）与费用估算。支持通过 `--skills` 与 `--no-summaries` 按批次单独评估预算。
 
 ```bash
-corvus plan [-w WORKSPACE]
+corvus plan [--skills SELECTOR] [--no-summaries] [-w WORKSPACE]
 ```
 
 | 参数 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
+| `--skills` | `TEXT`（可重复） | 全部已启用技能 | 按档位（`critical`/`high`/`medium`/`low`）、场景标签（`fast`/`rce`/`injection`/`auth`/`config`）、技能 ID 或 `-` 排除语法过滤评估范围（如 `critical,-deserialization`） |
+| `--no-summaries` | `FLAG` | `False` | 按跳过热点方法摘要的方式估算计划与 Token（`summarize=0`） |
 | `-w`, `--workspace` | `PATH` | 自动发现 | 运行目录或包含 `current` 的工作区 |
 
 ---
@@ -170,6 +172,9 @@ corvus run [OPTIONS]
 | `--challenge-adapter` | `TEXT` | `mock` | 盲审对抗适配器：`mock` \| `codex` \| `claude` |
 | `--model` | `TEXT` | `None` | 覆盖 `--adapter` 的模型名（省略使用 CLI 默认模型） |
 | `--challenge-model` | `TEXT` | `None` | 覆盖 `--challenge-adapter` 的模型名 |
+| `--skills` | `TEXT`（可重复） | 全部已启用技能 | 分批执行过滤器（支持档位/场景标签/技能 ID/`-` 排除语法）；仅领取所选技能的任务，进度条与预算刹车同步收敛到当前批次，结果合并写入同一 `run.db` |
+| `--no-summaries` | `FLAG` | `False` | 跳过热点方法 `summarize` 阶段直接进入 `analyze`（自动绕过历史遗留的 `summarize` 依赖阻塞，适合大项目快扫） |
+| `-j`, `--concurrency` | `INT`（≥ 1） | `corvus.yaml` 配置（默认 `2`） | 覆盖本次运行的并发 Agent 工作线程数 |
 | `--accept-plan` | `FLAG` | `False` | 当 `corvus plan` 预估 Token 超出 `budget.max_tokens` 时强制放行 |
 | `--resume` | `FLAG` | `False` | 崩溃/中断恢复：回收过期租约任务并从断点继续执行 |
 | `--no-challenge` | `FLAG` | `False` | 跳过调度器内置的盲审阶段（后续仍可用 `corvus challenge` 事后补跑） |
@@ -406,8 +411,8 @@ corvus eval [SKILL] [OPTIONS]
 
 | 命令 | 参数 | 说明 |
 |---|---|---|
-| `corvus skills list` | `--custom-dir PATH` | 列出所有内置及自定义审计技能的 ID、版本、模式、默认级别、步骤数与参考文档 |
-| `corvus skills show <SKILL_ID>` | `SKILL_ID`（必填），`--custom-dir PATH` | 展示单个技能的必答步骤、确认/排除裁决标准与参考文档清单 |
+| `corvus skills list` | `--custom-dir PATH`，`-g`/`--group`/`--skills SELECTOR`（可重复） | 列出所有内置及自定义审计技能的 ID、档位（`tier`）、场景标签（`tags`）、版本、模式、默认级别、步骤数与参考文档；支持用 `--group` 预览任意分组/排除选择器命中结果 |
+| `corvus skills show <SKILL_ID>` | `SKILL_ID`（必填），`--custom-dir PATH` | 展示单个技能的档位、标签、必答步骤、确认/排除裁决标准与参考文档清单 |
 
 ---
 

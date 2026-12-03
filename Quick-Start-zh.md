@@ -14,8 +14,8 @@
   - 主审计 Agent：[Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)（`claude` 在 `PATH` 中并完成登录）
   - 异构盲审对抗（可选）：[Codex CLI](https://github.com/openai/codex)（`codex` 在 `PATH` 中并完成登录）
 - **反编译工具与 JDK / Maven（审计 `.jar`/`.war` 或闭源依赖 JAR 时需要）**：
-  - JDK（推荐 JDK 17+ 运行反编译器，支持多 JDK Profile 切换）
-  - [Vineflower](https://github.com/Vineflower/vineflower) 或 [CFR](https://www.benf.org/other/cfr/) 反编译器 JAR
+  - JDK（推荐 JDK 17+ 运行 Vineflower；若仅安装 JDK 8 则自动回退至 CFR，亦支持多 JDK Profile 切换）
+  - **无需手工下载反编译器**：遇到归档或闭源依赖 JAR 时，Corvus 会优先尝试匹配 `-sources.jar`，需反编译字节码时自动按本机 JDK 版本将官方 [Vineflower](https://github.com/Vineflower/vineflower) `1.10.1`（JDK 17+）或 [CFR](https://www.benf.org/other/cfr/) `0.152`（JDK 8+）拉取并 SHA-256 校验后缓存至 `~/.corvus/tools/`（离线环境也可通过 `--decompiler` 或 `corvus.yaml` 手工指定）
   - 本地 Maven（`mvn`，用于 `maven.mode=download` 时安全隔离下载缺失业务依赖 JAR）
 
 ```bash
@@ -81,35 +81,44 @@ corvus serve --port 8765 -w .corvus-demo
 
 ---
 
-### 场景 B：标准 Java 源码仓库审计（含 3 阶段 Recon）
+### 场景 B：标准 Java 源码仓库审计（含 3 阶段 Recon 与分批跑）
 
 ```bash
-# 1. 初始化目标仓库（--skills 支持指定单个、多个、逗号分隔或 all）
+# 1. 初始化目标仓库（--skills 支持档位 critical/high/medium/low、场景标签 fast/rce/injection/auth/config、排除语法与具体 ID）
 corvus init /path/to/java-repo \
-  --skills sql-injection,cmd-injection,auth-bypass-bfla \
+  --skills all \
   -w .corvus-audit
 
 # 2. 运行 3 阶段 Recon（框架识别与规则发现 -> 校验与重索引 -> 覆盖率盲区对账）
 corvus recon --adapter claude -w .corvus-audit
 
-# 3. 检查发现的目标与预筛成本
+# 3. 检查发现的目标与预筛成本（可按分组与 --no-summaries 单独估算每一批）
 corvus targets list -w .corvus-audit
-corvus plan -w .corvus-audit
+corvus plan --skills fast --no-summaries -w .corvus-audit
 
 # 4. 如有自研危险封装未自动覆盖，可手工追加目标
 corvus targets add com.acme.DbUtil#rawQuery \
   --kind sink --skill sql-injection \
   --reason "自研 JDBC 封装" -w .corvus-audit
 
-# 5. 确认 Recon 提议的项目约定
+# 5. 确认 Recon 提议的项目约定（仅在包含 tenant-idor 等需要约定的技能时必需）
 corvus conventions --confirm-all -w .corvus-audit
 
 # 6. 启动多 Agent 审计
-#    方案 1：单模型快速审计（跳过盲审）
-corvus run --adapter claude --no-challenge -w .corvus-audit
+#    方案 1：大型仓库推荐——按档位/排除语法分批快扫（跳过热点方法 summary，4 路并发）
+corvus run \
+  --skills critical,-deserialization \
+  --no-summaries -j 4 \
+  --adapter claude --no-challenge \
+  -w .corvus-audit
+
+#    后续按需补跑其它批次（结果自动合入同一个 run.db，无需重跑 recon）
+corvus run --skills high,-auth --no-summaries --resume -j 4 --adapter claude --no-challenge -w .corvus-audit
+corvus run --skills deserialization --no-summaries --resume -j 4 --adapter claude --no-challenge -w .corvus-audit
 
 #    方案 2：主审计 + 异构盲审对抗（推荐高准确度场景）
 corvus run \
+  --skills fast \
   --adapter claude --model sonnet \
   --challenge-adapter codex --challenge-model gpt-5.4 \
   -w .corvus-audit
@@ -124,64 +133,46 @@ corvus run \
 
 当审计对象是“示例壳 / 启动壳”仓库（仓库本身只有极少 Java 文件，真实业务 Controller/Service/SQL 执行逻辑封在闭源 Maven/Gradle 依赖 JAR 中，例如 `jimureport-example` 依赖 `jimuchatbi-spring-boot4-starter`，或聚合 Starter 再传递依赖 `*-core`）时：
 
-1. 准备一份公共配置模板 `corvus.yaml`（设置 JDK、Maven 与反编译器）：
-
-```yaml
-jdk:
-  home: /path/to/jdk17
-maven:
-  bin: /path/to/mvn          # 可省略，默认使用 PATH 中的 mvn
-  settings: ~/.m2/settings.xml
-  mode: download             # download（默认）| local_only | disabled
-  max_auto_jars: 5
-tools:
-  decompiler:
-    engines: [vineflower, cfr]
-    vineflower_jar: /path/to/vineflower.jar
-```
-
-2. 以源码模式初始化并执行 Recon：
+无需手动下载或配置反编译器，直接初始化并运行 Recon 即可：
 
 ```bash
 corvus init /path/to/thin-wrapper-repo \
-  -c corvus.yaml \
-  --skills sql-injection,cmd-injection \
+  --skills critical,high \
   -w .corvus-thin
 
 corvus recon --adapter claude -w .corvus-thin
 ```
 
+> 若使用企业内网私有 Maven 仓库或自定义 `settings.xml`，可通过 `--maven-settings ~/.m2/settings.xml` 或 `-c corvus.yaml` 传入私服配置（离线环境也可显式指定 `--decompiler /path/to/vineflower.jar`）。
+
 **Corvus 在 Recon 阶段会自动完成：**
 - **Phase 1**：Recon Agent 检查目录树与 `pom.xml` / `build.gradle(.kts)` / `gradle.properties` / `libs.versions.toml`，识别缺失的闭源业务 Starter 坐标并输出 `missing_dependency_jars`。
-- **Phase 2**：静态护栏拦截通用框架与非法坐标后，按 **Tier 1 (`~/.m2/repository`) → Tier 2 (`~/.gradle/caches/modules-2/files-2.1`) → Tier 3 (空临时目录隔离 `mvn dependency:get -Dtransitive=false`)** 获取 JAR，反编译写入只读 `<run_dir>/decompiled/`，并对 `src/ + decompiled/` 执行统一联合索引与增量预筛。
+- **Phase 2**：静态护栏拦截通用框架与非法坐标后，按 **Tier 1 (`~/.m2/repository`) → Tier 2 (`~/.gradle/caches/modules-2/files-2.1`) → Tier 3 (空临时目录隔离 `mvn dependency:get -Dtransitive=false`)** 获取 JAR；优先提取对应的 `-sources.jar`（开源/附源码组件免反编译），闭源字节码则自动按本机 JDK 版本向 `~/.corvus/tools/` 按需拉取并 SHA-256 校验 Vineflower 1.10.1 / CFR 0.152 反编译写入只读 `<run_dir>/decompiled/`，随后对 `src/ + decompiled/` 执行统一联合索引与增量预筛。
 - **Phase 3**：若已物化的 Starter 为空壳（外部类 ≤ 3）或声明了未物化的二级自研传递子模块（如 `biz-starter` → `biz-core`），覆盖率异常报告会自动列出二级业务子模块并由 `recon_audit` 触发第二跳拉取与索引；任何无法拉取或加密失败的类都会显式记录 `missing_artifact` Gap，绝不静默遗漏。
 
-> 如果你手头已经有现成的依赖 JAR，也可在 `init` 时直接附带：`corvus init /path/to/repo --artifact /path/to/biz-starter.jar --decompiler /path/to/vineflower.jar -w .corvus-thin`。
+> 如果你手头已经有现成的依赖 JAR，也可在 `init` 时直接附带：`corvus init /path/to/repo --artifact /path/to/biz-starter.jar -w .corvus-thin`。
 
 ---
 
 ### 场景 D：无源码独立 JAR / WAR 归档直接审计
 
-Corvus 原生识别 **Plain JAR**、**Spring Boot Fat JAR**（`BOOT-INF/classes` + `BOOT-INF/lib`）与 **Java EE WAR**（`WEB-INF/classes` + `WEB-INF/web.xml` + `WEB-INF/lib`）：
+Corvus 原生识别 **Plain JAR**、**Spring Boot Fat JAR**（`BOOT-INF/classes` + `BOOT-INF/lib`）与 **Java EE WAR**（`WEB-INF/classes` + `WEB-INF/web.xml` + `WEB-INF/lib`）；省略 `--decompiler` 时自动按需拉取匹配当前 JDK 的反编译器：
 
 ```bash
-# 直接审计 Spring Boot Fat JAR 或普通 JAR
+# 直接审计 Spring Boot Fat JAR 或普通 JAR（自动拉取反编译器）
 corvus init /path/to/app.jar \
-  --decompiler /path/to/vineflower.jar \
-  --jdk /path/to/jdk-17 \
-  --skills all \
+  --skills fast \
   -w .corvus-jar
 
 # Shaded / Uber JAR：仅反编译业务包前缀，避免索引无关三方库
 corvus init /path/to/shaded.jar \
-  --decompiler /path/to/vineflower.jar \
   -p com.acme -p com.partner \
   -w .corvus-shaded
 
 # 多模块 Fat JAR / WAR：同时反编译 BOOT-INF/lib 或 WEB-INF/lib 中匹配通配符的内部业务子模块
 corvus init /path/to/portal.war \
-  --decompiler /path/to/vineflower.jar \
   --include-lib 'acme-*.jar' \
+  --decompiler /path/to/vineflower.jar \
   -w .corvus-portal
 ```
 

@@ -99,8 +99,8 @@ tools:
     max_tool_seconds: 300        # 单次 Attempt 累计工具耗时上限（秒）
   decompiler:
     engines: [vineflower, cfr]
-    vineflower_jar: /path/to/vineflower.jar
-    cfr_jar: /path/to/cfr.jar
+    vineflower_jar: /path/to/vineflower.jar   # 可省略：按需自动拉取官方 1.10.1（SHA-256 校验）至 ~/.corvus/tools/
+    cfr_jar: /path/to/cfr.jar                 # 可省略：JDK 8 环境按需自动拉取官方 0.152 至 ~/.corvus/tools/
     jdk: "17"                    # 可单独为反编译器指定 JDK（例如目标用 JDK 8，反编译用 JDK 17）
 
 agents:
@@ -162,6 +162,7 @@ Corvus 在加载与保存 `corvus.yaml` 时强制执行 `check_credentials()` �
 
 | 环境变量 | 作用域 | 说明 |
 |---|---|---|
+| `CORVUS_TOOLS_DIR` | 反编译器缓存 | 自动按需拉取反编译器 JAR 的本地缓存目录（默认 `~/.corvus/tools`） |
 | `CORVUS_VINEFLOWER_JAR` | 反编译器 | Vineflower 反编译器 `.jar` 路径（未传 `--decompiler` 时自动发现） |
 | `CORVUS_CFR_JAR` | 反编译器 | CFR 反编译器 `.jar` 路径 |
 | `CORVUS_JAVA_HOME` | JDK | 优先于 `JAVA_HOME` 的默认 JDK 根目录 |
