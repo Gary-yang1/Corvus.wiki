@@ -87,9 +87,10 @@
 - **薄壳仓库（真实业务在闭源 Starter JAR 中）**：无需手动下载反编译器——直接执行 `corvus init /path/to/repo -w <ws>` 与 `corvus recon --adapter claude -w <ws>` 即可。Recon 发现缺失闭源业务依赖后，会优先尝试匹配 `-sources.jar`，需要反编译字节码时自动按本机 JDK 版本向 `~/.corvus/tools/` 按需拉取并 SHA-256 校验 Vineflower 1.10.1（JDK 17+）或 CFR 0.152（JDK 8+），完成反编译与二级传递子模块联合索引。
 - **自研路由注解 / 小众封装框架**：同样通过 `corvus recon` 让 Phase 1 产出 `discovery_rules.json` 全库重索引，或用 `corvus targets add <FQCN>#<method> --kind sink --skill <skill_id>` 手工补充。
 
-### Q2：`corvus run` 提示被 Gate 阻断（未确认约定 / 超出预算）或任务量太大怎么办？
+### Q2：`corvus run` 提示被 Gate 阻断（未确认约定 / 超出预算）或中途触发 80% 预算刹车导致单元被 `skipped_budget` 怎么办？
 - 未确认必需约定（如启用了 `tenant-idor`）：先执行 `corvus conventions --set tenant.identity_source=... --set tenant.column=... --confirm-all`；如果当前批次不需要租户审计，可直接用 `--skills all,-auth` 跳过。
-- 预估 Token 超出默认 20M 预算或单元过多：无需重新 `init`/`recon`，直接用 `corvus plan --skills critical,-deserialization --no-summaries -w <ws>` 单独评估高危批次，再执行 `corvus run --skills critical,-deserialization --no-summaries -j 4 --adapter claude --no-challenge -w <ws>` 分批审计（确需放行超预算批次可加 `--accept-plan`）。
+- 预估 Token 超出默认 20M 预算或单元过多：无需重新 `init`/`recon`，直接用 `corvus plan --skills critical,-deserialization --no-summaries -w <ws>` 单独评估高危批次，再执行 `corvus run --skills critical,-deserialization --no-summaries -j 4 --adapter claude --no-challenge -w <ws>` 分批审计（`--max-tokens 0` 可解除运行时预算上限，Prompt Cache 读已按 `0.1x` 成本权重折算）。
+- 若上一轮已经因预算刹车产生 `skipped_budget` 单元（`corvus status` 会显示 `skipped` 列）：执行 `corvus run --skills <批次> --no-summaries --retry-skipped --max-tokens 0 --adapter claude --no-challenge -w <ws>` 即可仅复活该批次被跳过的单元并继续跑完。
 
 ### Q3：`corvus review --confirm` 提示存在未决 `Gap` 无法确认怎么办？
 这是 Corvus 的反幻觉护栏——只要必答步骤关联了未关闭的 `Gap`（例如某外部依赖未物化或运行时网关配置未核查），系统就会阻止直接确认漏洞。

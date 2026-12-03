@@ -54,13 +54,14 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 Displays per-skill prefiltered unit counts, hot-method summary candidates, and per-role p50/p90 token and cost estimates. Supports per-batch estimation via `--skills` and `--no-summaries`.
 
 ```bash
-corvus plan [--skills SELECTOR] [--no-summaries] [-w WORKSPACE]
+corvus plan [--skills SELECTOR] [--no-summaries] [--max-tokens N] [-w WORKSPACE]
 ```
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `--skills` | `TEXT` (repeatable) | all enabled skills | Filter the plan by tiers (`critical`/`high`/`medium`/`low`), preset tags (`fast`/`rce`/`injection`/`auth`/`config`), exact skill IDs, or `-` exclusions (e.g., `critical,-deserialization`) |
 | `--no-summaries` | `FLAG` | `False` | Estimate plan and token budget with hot-method summaries disabled (`summarize=0`) |
+| `--max-tokens` | `INT` (≥ 0) | `corvus.yaml` default (`20000000`) | Override `budget.max_tokens` for this estimate (`0` = unlimited) |
 | `-w`, `--workspace` | `PATH` | auto | Run directory or workspace holding `current` |
 
 ---
@@ -173,6 +174,8 @@ corvus run [OPTIONS]
 | `--skills` | `TEXT` (repeatable) | all enabled skills | Batch execution selector (tiers / preset tags / skill IDs / `-` exclusions); claims only matching skills' tasks, scopes the progress bar and budget wind-down to the active batch, and accumulates results into the same `run.db` |
 | `--no-summaries` | `FLAG` | `False` | Skip hot-method `summarize` tasks and proceed directly to `analyze` (also bypasses leftover pending `summarize` blockers from prior runs) |
 | `-j`, `--concurrency` | `INT` (≥ 1) | `corvus.yaml` default (`2`) | Override parallel agent worker thread count for this run |
+| `--max-tokens` | `INT` (≥ 0) | `corvus.yaml` default (`20000000`) | Override runtime `budget.max_tokens` for this run (`0` = unlimited; prompt-cache reads are weighted at `0.1x` cost-equivalent) |
+| `--retry-skipped` | `FLAG` | `False` | Re-queue `skipped_budget` units and their `cancelled` tasks for the selected skills (does not revive cancelled `summarize` tasks when `--no-summaries` is set) |
 | `--accept-plan` | `FLAG` | `False` | Override an over-budget plan gate |
 | `--resume` | `FLAG` | `False` | Recover stale attempts from an interrupted run and resume |
 | `--no-challenge` | `FLAG` | `False` | Skip inline blind Challenge during scheduling (can still run `corvus challenge` afterward) |

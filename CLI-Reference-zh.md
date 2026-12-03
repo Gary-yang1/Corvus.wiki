@@ -54,13 +54,14 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 输出各技能的预筛单元统计、热点方法候选以及按 Agent 角色拆分的 Token 消耗（p50 / p90）与费用估算。支持通过 `--skills` 与 `--no-summaries` 按批次单独评估预算。
 
 ```bash
-corvus plan [--skills SELECTOR] [--no-summaries] [-w WORKSPACE]
+corvus plan [--skills SELECTOR] [--no-summaries] [--max-tokens N] [-w WORKSPACE]
 ```
 
 | 参数 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `--skills` | `TEXT`（可重复） | 全部已启用技能 | 按档位（`critical`/`high`/`medium`/`low`）、场景标签（`fast`/`rce`/`injection`/`auth`/`config`）、技能 ID 或 `-` 排除语法过滤评估范围（如 `critical,-deserialization`） |
 | `--no-summaries` | `FLAG` | `False` | 按跳过热点方法摘要的方式估算计划与 Token（`summarize=0`） |
+| `--max-tokens` | `INT`（≥ 0） | `corvus.yaml` 默认值（`20000000`） | 本次评估覆盖 `budget.max_tokens`（`0` 表示不限制） |
 | `-w`, `--workspace` | `PATH` | 自动发现 | 运行目录或包含 `current` 的工作区 |
 
 ---
@@ -175,6 +176,8 @@ corvus run [OPTIONS]
 | `--skills` | `TEXT`（可重复） | 全部已启用技能 | 分批执行过滤器（支持档位/场景标签/技能 ID/`-` 排除语法）；仅领取所选技能的任务，进度条与预算刹车同步收敛到当前批次，结果合并写入同一 `run.db` |
 | `--no-summaries` | `FLAG` | `False` | 跳过热点方法 `summarize` 阶段直接进入 `analyze`（自动绕过历史遗留的 `summarize` 依赖阻塞，适合大项目快扫） |
 | `-j`, `--concurrency` | `INT`（≥ 1） | `corvus.yaml` 配置（默认 `2`） | 覆盖本次运行的并发 Agent 工作线程数 |
+| `--max-tokens` | `INT`（≥ 0） | `corvus.yaml` 配置（默认 `20000000`） | 覆盖本次运行的运行时 Token 预算上限（`0` 表示不限制；Prompt Cache 读已按 `0.1x` 成本权重折算） |
+| `--retry-skipped` | `FLAG` | `False` | 将当前所选技能中被预算刹车标为 `skipped_budget` 的单元及其 `cancelled` 任务恢复为 `pending` 重新入队（配合 `--no-summaries` 时不会复活已取消的 `summarize` 任务） |
 | `--accept-plan` | `FLAG` | `False` | 当 `corvus plan` 预估 Token 超出 `budget.max_tokens` 时强制放行 |
 | `--resume` | `FLAG` | `False` | 崩溃/中断恢复：回收过期租约任务并从断点继续执行 |
 | `--no-challenge` | `FLAG` | `False` | 跳过调度器内置的盲审阶段（后续仍可用 `corvus challenge` 事后补跑） |
