@@ -42,10 +42,13 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 | `--mvn` | `TEXT` | `None` | Local Maven executable path, `MAVEN_HOME` directory, or named profile |
 | `--maven-settings` | `PATH` | `None` | Optional Maven `settings.xml` path (for private repositories / mirrors) |
 | `--maven-mode` | `TEXT` | `download` | Closed-source dependency JAR materialization mode: `download` \| `local_only` \| `disabled` |
+| `--yasa` / `--no-yasa` | `FLAG` | `None` (`auto`) | Force-enable (`mode=on`, installs/prepares YASA cache) or disable (`mode=off`) YASA-MCP codegraph indexing |
+| `--yasa-install` | `FLAG` | `False` | Auto-install YASA-MCP into project-local `.yasamcp/` if missing (cannot be combined with `--no-yasa`) |
+| `--yasa-home` | `PATH` | `None` | Custom YASA-MCP installation directory (default `<project_root>/.yasamcp/`) |
 | `--base` | `TEXT` | `None` | Baseline run directory (or `latest`) for incremental audit inheritance |
 | `-w`, `--workspace` | `PATH` | `./.corvus` | Workspace root directory |
 | `--custom-dir` | `PATH` | `None` | Extra custom `SKILL.md` directory |
-| `-c`, `--config` | `PATH` | `None` | Optional `corvus.yaml` template (inherits `targets.include`, `jdk`, `maven`, and `tools.decompiler`) |
+| `-c`, `--config` | `PATH` | `None` | Optional `corvus.yaml` template (inherits `targets.include`, `jdk`, `maven`, `yasa`, and `tools.decompiler`) |
 
 ---
 
@@ -376,11 +379,12 @@ corvus tool <NAME.OP> [key=value ...] [-w WORKSPACE]
 corvus tool fs.grep pattern=executeQuery -w .corvus-audit
 corvus tool fs.read_lines path=src/main/java/demo/Foo.java start_line=1 end_line=40 -w .corvus-audit
 corvus tool decompile.find pattern=Chat2biTableController -w .corvus-audit
+corvus tool yasa.call_graph target=OrderController.query depth=3 -w .corvus-audit
 ```
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `NAME.OP` (positional, required) | `TEXT` | — | Tool operation name (e.g., `fs.grep`, `fs.read_lines`, `q.symbol`, `decompile.class`) |
+| `NAME.OP` (positional, required) | `TEXT` | — | Tool operation name (e.g., `fs.grep`, `fs.read_lines`, `q.symbol`, `decompile.class`, `yasa.call_graph`) |
 | `ARGS` (positional, optional) | `KEY=VALUE` (multiple) | `None` | Key-value tool arguments (values parsed as JSON when valid, otherwise strings) |
 | `-w`, `--workspace` | `PATH` | auto | Run directory or workspace |
 
@@ -454,9 +458,27 @@ corvus tools mvn [TARGET] [OPTIONS]
 
 ---
 
+### `corvus tools yasa`
+
+Installs, inspects, configures, and prepares [YASA-Engine (`yasamcp`)](https://github.com/antgroup/YASA-Engine) in the project-local hidden `.yasamcp/` directory and `<run_dir>/.yasa/` per-run isolated workspace. Running `corvus tools yasa` with no subcommand defaults to `status`.
+
+```bash
+corvus tools yasa [status|install|prepare|config|uninstall] [OPTIONS]
+```
+
+| Subcommand | Parameters | Description |
+|---|---|---|
+| `status` (default) | `-w`/`--workspace PATH` | Display resolved YASA mode, installation dir, binary/version, 4 native engines (`yasa`/`codegraph`/`ripgrep`/`scc`), discovered local binaries, and current run `.yasa/` cache status |
+| `install` | `--home PATH`, `--force`, `--script-url TEXT`, `--local-script PATH` | Install `yasamcp` and native engines into `<project_root>/.yasamcp/` (passes `--skip-path`, normalizes `config.json`, and verifies all 4 engines) |
+| `prepare` | `-w`/`--workspace PATH`, `--force`, `--auto-install` | Build or rebuild `<run_dir>/.yasa/` isolated cache (`src/` + `decompiled/`) for an existing workspace without re-running `init` |
+| `config` | `--mode auto\|on\|off`, `--bin PATH`, `--home PATH`, `--auto-install`/`--no-auto-install`, `-w`/`--workspace PATH` | Persist `yasa` settings into `corvus.yaml` |
+| `uninstall` | `--home PATH`, `-y`/`--yes` | Safely remove the `.yasamcp/` installation directory (refuses non-YASA directories) |
+
+---
+
 ### `corvus tools doctor`
 
-Checks health and versions of all external tools: `corvus`, built-in index, JDK, Maven, decompilers (Vineflower / CFR / `javap`), `git`, `claude`, and `codex`.
+Checks health and versions of all external tools: `corvus`, built-in index, JDK, Maven, decompilers (Vineflower / CFR / `javap`), `yasa-mcp` (including 4 native engines), `git`, `claude`, and `codex`.
 
 ```bash
 corvus tools doctor [-w WORKSPACE]

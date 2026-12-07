@@ -25,8 +25,11 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 检查本机工具链就绪状态（git / claude / codex / jdk / maven / decompiler）
+# 检查本机工具链就绪状态（git / claude / codex / jdk / maven / decompiler / yasa-mcp）
 corvus tools doctor
+
+# 可选：一键安装 YASA-MCP（antgroup/YASA-Engine）至项目代码路径下的隐藏目录 .yasamcp/
+corvus tools yasa install
 ```
 
 ---
@@ -46,6 +49,7 @@ corvus tools doctor
     ├── src/                    # 只读源码快照（或归档模式解包反编译源码）
     ├── artifacts/              # 只读内容寻址二进制制品（JAR/WAR）
     ├── decompiled/             # 只读反编译产物（按引擎与 SHA-256 隔离）
+    ├── .yasa/                  # 可选 YASA 隔离工作区（硬链接 src + decompiled、索引缓存与隔离 $HOME）
     ├── skills/                 # 本次运行冻结的 SKILL.md 快照
     ├── toolcalls/              # 大体积 MCP 工具输出落盘目录
     └── reports/                # 导出的 report-rNNNN.md / .json 与 graph-rNNNN.html
@@ -206,3 +210,27 @@ corvus report --format json -w .corvus-audit
 # 6. 代码迭代后做增量复测（复用未变更文件的摘要、证据与人工裁决；要求基线运行已导出报告）
 corvus init /path/to/java-repo --skills sql-injection --base latest -w .corvus-audit
 ```
+
+---
+
+### 场景 F：YASA-MCP 语义调用图加速与存量工作区无痛升级
+
+整合 Ant Group [YASA-Engine (`yasamcp`)](https://github.com/antgroup/YASA-Engine) 后，可在**零编译目标项目**前提下提供 UAST + CodeGraph 语义符号检索、多态调用点解析、反向引用追踪与多层调用图查询，大幅降低大型/反编译项目的 `partial` 率与盲搜 Token：
+
+```bash
+# 1. 一键安装 yasamcp 及 4 个原生引擎（yasa / codegraph / ripgrep / scc）至项目隐藏目录 .yasamcp/
+corvus tools yasa install
+corvus tools doctor
+
+# 2. 新建审计（安装后 mode=auto 自动生效，也可显式指定 --yasa / --no-yasa / --yasa-install）
+corvus init /path/to/java-repo --yasa --skills critical,high -w .corvus-audit
+
+# 3. 为已有老工作区补建 YASA 索引（同步覆盖 src/ 与已物化的 decompiled/）
+corvus tools yasa prepare -w .corvus-audit
+
+# 4. 经受控 ToolBroker 直接人工查调用图或符号
+corvus tool yasa.search_symbol keyword=OrderController -w .corvus-audit
+corvus tool yasa.call_graph target=OrderController.query depth=3 -w .corvus-audit
+```
+
+> **安全与隔离保障**：全部 9 个 `yasa.*` 工具统一经 `corvus-mcp` 代理（服务端硬绑定 `project_path`、自动脱敏还原为快照相对路径、子进程 `$HOME` 隔离在 `<run_dir>/.yasa/home/` 下），且严禁进入 `NEGATIVE_PROOF_OPS`（严格遵守 `ADR-002`）。`corvus recon` 物化新的闭源依赖 JAR 后会自动同步刷新 `<run_dir>/.yasa/` 缓存。

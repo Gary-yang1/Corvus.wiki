@@ -42,10 +42,13 @@ corvus init <REPO_OR_ARCHIVE> [OPTIONS]
 | `--mvn` | `TEXT` | `None` | 本地 Maven 可执行文件路径、`MAVEN_HOME` 目录或命名 profile |
 | `--maven-settings` | `PATH` | `None` | 可选 Maven `settings.xml` 路径（用于私服镜像与认证配置） |
 | `--maven-mode` | `TEXT` | `download` | 闭源业务依赖 JAR 物化策略：`download`（本地缓存优先+隔离下载）/ `local_only`（仅本地 `~/.m2` 与 `~/.gradle`）/ `disabled`（禁用） |
+| `--yasa` / `--no-yasa` | `FLAG` | `None`（`auto`） | 显式开启（`mode=on`，缺失时可自动安装并构建缓存）或关闭（`mode=off`）YASA-MCP 语义图索引 |
+| `--yasa-install` | `FLAG` | `False` | 未安装时自动安装 YASA-MCP 至项目隐藏目录 `.yasamcp/`（不可与 `--no-yasa` 同用） |
+| `--yasa-home` | `PATH` | `None` | 自定义 YASA-MCP 安装目录（默认 `<project_root>/.yasamcp/`） |
 | `--base` | `TEXT` | `None` | 增量审计基线运行目录，或传 `latest` 自动继承当前工作区上一次已出报告的运行 |
 | `-w`, `--workspace` | `PATH` | `./.corvus` | 工作区根目录 |
 | `--custom-dir` | `PATH` | `None` | 额外自定义 `SKILL.md` 技能目录 |
-| `-c`, `--config` | `PATH` | `None` | 可选 `corvus.yaml` 模板路径（自动继承其中的 `targets.include`、`jdk`、`maven` 与 `tools.decompiler` 配置） |
+| `-c`, `--config` | `PATH` | `None` | 可选 `corvus.yaml` 模板路径（自动继承其中的 `targets.include`、`jdk`、`maven`、`yasa` 与 `tools.decompiler` 配置） |
 
 ---
 
@@ -378,11 +381,12 @@ corvus tool <NAME.OP> [key=value ...] [-w WORKSPACE]
 corvus tool fs.grep pattern=executeQuery -w .corvus-audit
 corvus tool fs.read_lines path=src/main/java/demo/Foo.java start_line=1 end_line=40 -w .corvus-audit
 corvus tool decompile.find pattern=Chat2biTableController -w .corvus-audit
+corvus tool yasa.call_graph target=OrderController.query depth=3 -w .corvus-audit
 ```
 
 | 参数 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `NAME.OP`（位置参数，必填） | `TEXT` | — | 工具操作名（如 `fs.grep`、`fs.read_lines`、`q.symbol`、`decompile.class`） |
+| `NAME.OP`（位置参数，必填） | `TEXT` | — | 工具操作名（如 `fs.grep`、`fs.read_lines`、`q.symbol`、`decompile.class`、`yasa.call_graph`） |
 | `ARGS`（位置参数，可选） | `KEY=VALUE`（多个） | `None` | 传给工具的键值参数（值按 JSON 解析，解析失败时按字符串处理） |
 | `-w`, `--workspace` | `PATH` | 自动发现 | 运行目录或工作区 |
 
@@ -456,9 +460,27 @@ corvus tools mvn [TARGET] [OPTIONS]
 
 ---
 
+### `corvus tools yasa`
+
+管理 [YASA-Engine (`yasamcp`)](https://github.com/antgroup/YASA-Engine) 在项目隐藏目录 `.yasamcp/` 下的安装与单批次隔离缓存 `<run_dir>/.yasa/`。无子命令直接执行 `corvus tools yasa` 等同于 `status`。
+
+```bash
+corvus tools yasa [status|install|prepare|config|uninstall] [OPTIONS]
+```
+
+| 子命令 | 参数 | 说明 |
+|---|---|---|
+| `status`（默认） | `-w`/`--workspace PATH` | 查看当前 YASA 模式、安装目录、版本号、4 个原生引擎（`yasa`/`codegraph`/`ripgrep`/`scc`）状态、本地探测结果及当前 run 的 `.yasa/` 缓存状态 |
+| `install` | `--home PATH`, `--force`, `--script-url TEXT`, `--local-script PATH` | 一键将 `yasamcp` 及 4 个原生引擎安装到 `<project_root>/.yasamcp/`（默认 `--skip-path` 不改 shell 配置，自动规范化 `config.json` 并校验 4 引擎） |
+| `prepare` | `-w`/`--workspace PATH`, `--force`, `--auto-install` | 为已有工作区构建/重建 `<run_dir>/.yasa/` 隔离缓存（同步索引 `src/` + `decompiled/`），无需重跑 `corvus init` |
+| `config` | `--mode auto\|on\|off`, `--bin PATH`, `--home PATH`, `--auto-install`/`--no-auto-install`, `-w`/`--workspace PATH` | 修改并保存 `corvus.yaml` 中的 `yasa` 配置 |
+| `uninstall` | `--home PATH`, `-y`/`--yes` | 安全删除 `.yasamcp/` 安装目录（带目录标记护栏，拒绝删除非 YASA 目录） |
+
+---
+
 ### `corvus tools doctor`
 
-一站式体检外部工具链状态：`corvus` 版本、内置索引、JDK、Maven、反编译器（Vineflower / CFR / `javap`）、`git`、`claude`、`codex`。
+一站式体检外部工具链状态：`corvus` 版本、内置索引、JDK、Maven、反编译器（Vineflower / CFR / `javap`）、`yasa-mcp`（含 4 原生引擎）、`git`、`claude`、`codex`。
 
 ```bash
 corvus tools doctor [-w WORKSPACE]

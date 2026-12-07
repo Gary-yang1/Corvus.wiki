@@ -2,7 +2,7 @@
 
 # Configuration (`corvus.yaml`), Environment Variables & MCP Tools
 
-Every `corvus init` generates a self-contained configuration snapshot at `<workspace>/run_NNNN/corvus.yaml`. You can also maintain a shared template file and inherit its `jdk`, `maven`, `tools.decompiler`, and `targets.include` settings via `corvus init <target> -c /path/to/corvus.yaml`.
+Every `corvus init` generates a self-contained configuration snapshot at `<workspace>/run_NNNN/corvus.yaml`. You can also maintain a shared template file and inherit its `jdk`, `maven`, `yasa`, `tools.decompiler`, and `targets.include` settings via `corvus init <target> -c /path/to/corvus.yaml`.
 
 ---
 
@@ -53,6 +53,16 @@ maven:
     corp: /opt/apache-maven-3.9.6/bin/mvn
   mode: download                 # download (default) | local_only | disabled
   max_auto_jars: 5               # Cumulative cap of auto-materialized JARs across Recon Phase 2 + 3
+
+yasa:
+  mode: auto                     # auto (enable when installed) | on | off
+  bin: null                      # Explicit yasamcp executable path (auto-discovered if null)
+  home: null                     # Installation dir (default <project_root>/.yasamcp/)
+  tools_dir: null                # Native engines dir (default <home>/tools)
+  auto_install: false            # Auto-install into .yasamcp/ if missing when mode=on
+  include_decompiled: true       # Also stage in-scope decompiled/*.java files into <run_dir>/.yasa/workspace/
+  init_timeout_s: 600            # Timeout (seconds) for `yasamcp init`
+  call_timeout_s: 30             # Per-query MCP timeout (seconds)
 
 artifacts:                       # Extra binary JAR/WAR artifacts (populated by --artifact)
   - path: /path/to/extra-dep.jar
@@ -142,6 +152,12 @@ concurrency:
 4. `CORVUS_MVN` → `MAVEN_HOME` → `M2_HOME`
 5. `mvn` on `PATH`
 
+### YASA-MCP Precedence (Highest to Lowest)
+1. Explicit CLI (`--yasa`/`--no-yasa`, `--yasa-home`, `--yasa-install`)
+2. `yasa.*` (or legacy `tools.yasa.*`) in `corvus.yaml`
+3. Environment variables (`CORVUS_YASA_BIN`, `CORVUS_YASA_HOME`, `YASA_MCP_HOME`, `YASA_MCP_BIN_DIR`)
+4. Project-local hidden directory `<project_root>/.yasamcp/yasamcp-cli/yasamcp` → `<cwd>/.yasamcp/...` → `~/.yasamcp/...` → `yasamcp` on `PATH`
+
 > Dependency JAR resolution always follows **Tier 1 (`local_repo`) → Tier 2 (`gradle_cache`) → Tier 3 (isolated empty-dir `mvn dependency:get`)**. `maven.mode: local_only` stops after Tier 2; `maven.mode: disabled` skips resolution altogether and records an explicit `missing_artifact` Gap whenever Recon requests a missing business dependency.
 
 ---
@@ -173,6 +189,10 @@ Any plaintext value fails immediately with a `ValueError`.
 | `CORVUS_M2_REPO` | Local Cache | Override default `~/.m2/repository` |
 | `CORVUS_GRADLE_CACHE` | Local Cache | Override default `~/.gradle/caches/modules-2/files-2.1` |
 | `GRADLE_USER_HOME` | Local Cache | Used to derive `<GRADLE_USER_HOME>/caches/modules-2/files-2.1` when `CORVUS_GRADLE_CACHE` is unset |
+| `CORVUS_YASA_HOME` | YASA-MCP | Override default `<project_root>/.yasamcp` installation home |
+| `YASA_MCP_HOME` | YASA-MCP | Fallback YASA-MCP home directory |
+| `CORVUS_YASA_BIN` | YASA-MCP | Explicit path to the `yasamcp` executable |
+| `YASA_MCP_BIN_DIR` | YASA-MCP | Explicit path to native engine binaries (`yasa`, `codegraph`, `ripgrep`, `scc`) |
 | `CORVUS_RUN_DIR` | Internal (MCP) | Injected by scheduler for `corvus-mcp` subprocesses (do not set manually) |
 | `CORVUS_ATTEMPT_TOKEN` | Internal (MCP) | Per-attempt lease token injected by scheduler (do not set manually) |
 
@@ -199,3 +219,14 @@ When invoking `claude` or `codex` CLIs, Corvus disables native shell/file tools 
 | `decompile.class` | On-Demand Decompile | Exposed only when binary artifacts are registered: decompile one class and read line ranges |
 | `decompile.find` | Binary Search | Search class names across all registered artifacts (including nested JARs) and decompiled sources |
 | `decompile.bytecode` | Disassembly | Disassemble a class or single method with `javap -c -p` using the active JDK |
+| `yasa.search_symbol` | YASA-MCP (Optional) | Unified UAST symbol search across classes, methods, interfaces, and files |
+| `yasa.class_info` | YASA-MCP (Optional) | Inspect class definitions, hierarchy, and method signatures |
+| `yasa.function` | YASA-MCP (Optional) | Locate function/method definitions and source bodies |
+| `yasa.file_search` | YASA-MCP (Optional) | Ripgrep-backed keyword/regex search across staged `src/` + `decompiled/` |
+| `yasa.api` | YASA-MCP (Optional) | Find endpoint/API handler implementations by route or name |
+| `yasa.callees` | YASA-MCP (Optional) | Resolve callee target(s) at a call site (`get_function_by_call`) |
+| `yasa.callers` | YASA-MCP (Optional) | Find callers / references pointing to a function (`get_reference_by_function`) |
+| `yasa.call_graph` | YASA-MCP (Optional) | Traverse multi-hop call graphs with `depth` and `maxcallees` |
+| `yasa.imports` | YASA-MCP (Optional) | Inspect file import statements (`get_import_by_file`) |
+
+> All 9 `yasa.*` operations are registered automatically only when `yasa.mode != off` and `<run_dir>/.yasa/` is prepared (`ready`). `project_path` is strictly bound server-side (forbidden from agent inputs), host paths are stripped back to snapshot-relative paths, results are cached per index generation, and `yasa.*` operations are excluded from `NEGATIVE_PROOF_OPS` (`ADR-002`).

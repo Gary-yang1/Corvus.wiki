@@ -2,7 +2,7 @@
 
 # 配置文件（`corvus.yaml`）、环境变量与 MCP 工具参考
 
-每次执行 `corvus init` 都会在 `<workspace>/run_NNNN/corvus.yaml` 生成该次运行的完整配置快照；你也可以维护一份公共模板文件，并在初始化时通过 `-c /path/to/corvus.yaml` 继承其中的 `jdk`、`maven`、`tools.decompiler` 与 `targets.include`。
+每次执行 `corvus init` 都会在 `<workspace>/run_NNNN/corvus.yaml` 生成该次运行的完整配置快照；你也可以维护一份公共模板文件，并在初始化时通过 `-c /path/to/corvus.yaml` 继承其中的 `jdk`、`maven`、`yasa`、`tools.decompiler` 与 `targets.include`。
 
 ---
 
@@ -53,6 +53,16 @@ maven:
     corp: /opt/apache-maven-3.9.6/bin/mvn
   mode: download                 # download（默认）| local_only | disabled
   max_auto_jars: 5               # 单次 Recon（Phase 2 + Phase 3 合计）最多自动物化 JAR 数
+
+yasa:
+  mode: auto                     # auto（检测到已安装即启用）| on | off
+  bin: null                      # 显式 yasamcp 可执行文件路径（为空时自动探测）
+  home: null                     # 安装根目录（默认 <project_root>/.yasamcp/）
+  tools_dir: null                # 原生引擎目录（默认 <home>/tools）
+  auto_install: false            # mode=on 且缺失时是否允许自动安装到 .yasamcp/
+  include_decompiled: true       # 是否将 in_scope 的 decompiled/*.java 一并纳入 YASA 索引
+  init_timeout_s: 600            # yasamcp init 超时时间（秒）
+  call_timeout_s: 30             # 单次 MCP 查询超时时间（秒）
 
 artifacts:                       # 附加二进制制品（由 --artifact 写入）
   - path: /path/to/extra-dep.jar
@@ -142,6 +152,12 @@ concurrency:
 4. 环境变量 `CORVUS_MVN` → `MAVEN_HOME` → `M2_HOME`
 5. 系统 `PATH` 中的 `mvn`
 
+### YASA-MCP 解析优先级（由高到低）
+1. CLI 显式参数（`--yasa`/`--no-yasa`、`--yasa-home`、`--yasa-install`）
+2. `corvus.yaml` 中的 `yasa.*`（同时向下兼容 `tools.yasa.*`）
+3. 环境变量（`CORVUS_YASA_BIN`、`CORVUS_YASA_HOME`、`YASA_MCP_HOME`、`YASA_MCP_BIN_DIR`）
+4. 项目代码路径隐藏目录 `<project_root>/.yasamcp/yasamcp-cli/yasamcp` → `<cwd>/.yasamcp/...` → `~/.yasamcp/...` → 系统 `PATH` 中的 `yasamcp`
+
 > 依赖物化三级查找顺序固定为：**Tier 1 (`local_repo`) → Tier 2 (`gradle_cache`) → Tier 3 (隔离 `mvn dependency:get`)**。当 `maven.mode` 为 `local_only` 时不执行 Tier 3；为 `disabled` 时完全跳过自动物化并记录 `missing_artifact` Gap。
 
 ---
@@ -173,6 +189,10 @@ Corvus 在加载与保存 `corvus.yaml` 时强制执行 `check_credentials()` �
 | `CORVUS_M2_REPO` | 本地缓存 | 覆盖默认 `~/.m2/repository` |
 | `CORVUS_GRADLE_CACHE` | 本地缓存 | 覆盖默认 `~/.gradle/caches/modules-2/files-2.1` |
 | `GRADLE_USER_HOME` | 本地缓存 | 未设 `CORVUS_GRADLE_CACHE` 时用于拼接 `<GRADLE_USER_HOME>/caches/modules-2/files-2.1` |
+| `CORVUS_YASA_HOME` | YASA-MCP | 覆盖默认 `<project_root>/.yasamcp` 安装目录 |
+| `YASA_MCP_HOME` | YASA-MCP | 兜底 YASA-MCP 安装根目录 |
+| `CORVUS_YASA_BIN` | YASA-MCP | 显式指定 `yasamcp` 可执行文件路径 |
+| `YASA_MCP_BIN_DIR` | YASA-MCP | 显式指定原生引擎目录（`yasa` / `codegraph` / `ripgrep` / `scc`） |
 | `CORVUS_RUN_DIR` | 内部（MCP） | 调度器注入给 `corvus-mcp` 子进程的运行目录（无需手工设置） |
 | `CORVUS_ATTEMPT_TOKEN` | 内部（MCP） | 调度器签发的单次 Attempt 租约令牌（无需手工设置） |
 
@@ -199,3 +219,14 @@ Corvus 在加载与保存 `corvus.yaml` 时强制执行 `check_credentials()` �
 | `decompile.class` | 二进制按需反编译 | 仅在存在已注册二进制制品时暴露：按需反编译单个 `.class` 并返回只读行号内容 |
 | `decompile.find` | 二进制类搜索 | 在已注册制品（含嵌套 JAR）及反编译产物中按类名子串/通配符搜索 |
 | `decompile.bytecode` | 字节码反汇编 | 使用绑定 JDK 的 `javap -c -p` 反汇编指定类或方法 |
+| `yasa.search_symbol` | YASA-MCP（可选） | 跨类/方法/接口/文件的 UAST 统一语义符号搜索 |
+| `yasa.class_info` | YASA-MCP（可选） | 查询类定义、继承层次与方法签名 |
+| `yasa.function` | YASA-MCP（可选） | 按方法名/文件定位方法定义与完整源码 |
+| `yasa.file_search` | YASA-MCP（可选） | 基于 ripgrep 在 `src/` + `decompiled/` 中进行关键词/正则检索 |
+| `yasa.api` | YASA-MCP（可选） | 按路由或名称定位 API 入口处理器 |
+| `yasa.callees` | YASA-MCP（可选） | 解析具体调用点指向的被调方法（`get_function_by_call`） |
+| `yasa.callers` | YASA-MCP（可选） | 反向查找某方法的所有调用点与引用（`get_reference_by_function`） |
+| `yasa.call_graph` | YASA-MCP（可选） | 多跳调用图查询（支持 `depth` 与 `maxcallees`） |
+| `yasa.imports` | YASA-MCP（可选） | 查询指定文件的导入与依赖声明（`get_import_by_file`） |
+
+> 上述 9 个 `yasa.*` 工具仅在 `yasa.mode != off` 且当前批次 `<run_dir>/.yasa/` 缓存就绪（`ready`）时自动注册。服务端硬绑定 `project_path`（禁止 LLM 传入）、结果自动脱敏为快照相对路径、按索引代际缓存，且 `yasa.*` 严禁进入 `NEGATIVE_PROOF_OPS`（遵守 `ADR-002`）。

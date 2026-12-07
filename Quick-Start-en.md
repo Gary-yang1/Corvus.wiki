@@ -25,8 +25,11 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 
-# Verify toolchain readiness (git / claude / codex / jdk / maven / decompiler)
+# Verify toolchain readiness (git / claude / codex / jdk / maven / decompiler / yasa-mcp)
 corvus tools doctor
+
+# Optional: install YASA-MCP (antgroup/YASA-Engine) into project-local hidden .yasamcp/
+corvus tools yasa install
 ```
 
 ---
@@ -46,6 +49,7 @@ All state lives inside `--workspace` (`-w`, default `./.corvus`) with zero globa
     ├── src/                    # Read-only source snapshot (or extracted archive sources)
     ├── artifacts/              # Read-only content-addressed binary artifacts (JAR/WAR)
     ├── decompiled/             # Read-only decompiled dependency sources (scoped by engine & SHA-256)
+    ├── .yasa/                  # Optional isolated YASA workspace (hard-linked src + decompiled, cache & isolated $HOME)
     ├── skills/                 # Frozen SKILL.md snapshots for this run
     ├── toolcalls/              # Persisted large MCP tool outputs
     └── reports/                # Exported report-rNNNN.md / .json and graph-rNNNN.html
@@ -205,3 +209,28 @@ corvus report --format json -w .corvus-audit
 # 6. Run an incremental re-audit on a newer commit (requires the baseline run to have an exported report)
 corvus init /path/to/java-repo --skills sql-injection --base latest -w .corvus-audit
 ```
+
+---
+
+### Workflow F: YASA-MCP Semantic Call Graph & Retrofitting Existing Workspaces
+
+[YASA-Engine (`yasamcp`)](https://github.com/antgroup/YASA-Engine) adds zero-compilation UAST + CodeGraph semantic navigation (polymorphic call-site resolution, reverse callers, multi-hop call graphs, API lookup) without touching read-only `<run_dir>/src/`:
+
+```bash
+# 1. Install yasamcp + native engines (yasa, codegraph, ripgrep, scc) into project-local .yasamcp/
+corvus tools yasa install
+corvus tools doctor
+
+# 2. New audits automatically prepare <run_dir>/.yasa/ when installed (mode=auto), or force explicitly:
+corvus init /path/to/java-repo --yasa --skills critical,high -w .corvus-audit
+#    Pass --no-yasa to disable for a single run, or --yasa-install to install on demand
+
+# 3. Retrofit an existing workspace (e.g., after Recon materialized closed-source starters into decompiled/)
+corvus tools yasa prepare -w .corvus-audit
+
+# 4. Query YASA interactively through the audited ToolBroker
+corvus tool yasa.search_symbol keyword=OrderController -w .corvus-audit
+corvus tool yasa.call_graph target=OrderController.query depth=3 -w .corvus-audit
+```
+
+> **Security & isolation guarantees**: All 9 `yasa.*` tools are proxied exclusively through `corvus-mcp` with `project_path` pinned server-side, host paths stripped back to snapshot-relative paths, subprocess `$HOME` isolated under `<run_dir>/.yasa/home/`, and outputs excluded from `NEGATIVE_PROOF_OPS` (`ADR-002`). During `corvus recon`, newly materialized dependency JARs automatically refresh `<run_dir>/.yasa/`.
